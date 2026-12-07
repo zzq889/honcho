@@ -20,6 +20,7 @@ from src.llm.request_builder import (
 from src.llm.structured_output import (
     StructuredOutputError,
     empty_structured_output,
+    note_attempt_usage,
     repair_response_model_json,
     validate_structured_output,
 )
@@ -196,6 +197,15 @@ class OpenAIBackend:
             if isinstance(response_format, type):
                 return self._structured_rejection_result(response_format, model)
             raise
+        # Record provider usage before structured output parsing can raise.
+        usage = getattr(response, "usage", None)
+        cache_creation, cache_read = extract_openai_cache_tokens(usage)
+        note_attempt_usage(
+            getattr(usage, "input_tokens", None),
+            getattr(usage, "output_tokens", None),
+            cache_read=cache_read,
+            cache_creation=cache_creation,
+        )
         if isinstance(response_format, type):
             if self._response_has_tool_calls(response):
                 return self._normalize_response(response)

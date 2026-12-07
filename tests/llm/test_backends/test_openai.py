@@ -16,7 +16,7 @@ from src.llm.backends.openai import (
     _json_object_instruction,  # pyright: ignore[reportPrivateUsage]
     extract_openai_cache_tokens,
 )
-from src.llm.structured_output import StructuredOutputError
+from src.llm.structured_output import StructuredOutputError, take_attempt_usage
 from src.utils.representation import PromptRepresentation
 
 
@@ -86,6 +86,29 @@ async def test_missing_responses_usage_counts_become_zero(usage: Any) -> None:
     )
     assert result.input_tokens == 0
     assert result.output_tokens == 0
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status", ["completed", "incomplete"])
+async def test_invalid_structured_response_still_records_billed_usage(
+    status: str,
+) -> None:
+    response = _response(
+        "not JSON",
+        status=status,
+        incomplete_reason="max_output_tokens" if status == "incomplete" else None,
+    )
+    client = Mock()
+    client.responses.create = AsyncMock(return_value=response)
+    take_attempt_usage()
+    with pytest.raises(StructuredOutputError):
+        await OpenAIBackend(client).complete(
+            model="gpt-6-luna",
+            messages=[{"role": "user", "content": "Hi"}],
+            max_tokens=100,
+            response_format=PromptRepresentation,
+        )
+    assert take_attempt_usage() == (12, 7, 4, 0)
 
 
 @pytest.mark.asyncio
